@@ -433,14 +433,36 @@ mod test {
 
     #[test]
     fn request_truncated_enc() {
-        // header is 7, enc is 32
-        request_truncated(24);
+        request_truncated(7 + KEM.n_enc() / 2);
     }
 
+    /// A ciphertext shorter than the 16-byte AEAD tag is truncated, not a failed open.
     #[test]
     fn request_truncated_ct() {
-        // header and enc is 39, aead needs at least 16 more
-        request_truncated(42);
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, _) = client.encapsulate(REQUEST).unwrap();
+
+        let res = server.decapsulate(&enc_request[..7 + KEM.n_enc() + 8]);
+        assert!(matches!(res, Err(Error::Truncated)));
+    }
+
+    /// A ciphertext of exactly one tag is an empty request, not a truncated one.
+    #[test]
+    fn empty_request() {
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, _) = client.encapsulate(&[]).unwrap();
+        assert_eq!(enc_request.len(), 7 + KEM.n_enc() + 16);
+
+        let (request, _) = server.decapsulate(&enc_request).unwrap();
+        assert_eq!(request, b"");
     }
 
     fn response_truncated(cut: usize) {
