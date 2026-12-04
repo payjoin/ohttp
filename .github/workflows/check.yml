@@ -41,6 +41,10 @@ jobs:
       - name: Run Tests
         run: cargo test --no-default-features --features rust-hpke,client,server
 
+      - name: Run Tests (mlkem)
+        if: ${{ success() || failure() }}
+        run: cargo test --no-default-features --features rust-hpke,client,server,mlkem
+
       - name: Check formatting
         if: ${{ success() || failure() }}
         run: cargo fmt --all -- --check --config imports_granularity=Crate
@@ -48,3 +52,7 @@ jobs:
       - name: Clippy
         if: ${{ success() || failure() }}
         run: cargo clippy --tests --no-default-features --features rust-hpke,client,server
+
+      - name: Clippy (mlkem)
+        if: ${{ success() || failure() }}
+        run: cargo clippy --tests --no-default-features --features rust-hpke,client,server,mlkem
