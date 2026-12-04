@@ -45,6 +45,11 @@ jobs:
         if: ${{ success() || failure() }}
         run: cargo test --no-default-features --features rust-hpke,client,server,mlkem
 
+      - name: Run RFC 9458 cross-check (mlkem)
+        # Stable only: the cross-check's sha2 0.11 needs Rust 1.88, above the MSRV.
+        if: ${{ matrix.rust == 'stable' && (success() || failure()) }}
+        run: cargo test -p ohttp-interop
+
       - name: Check formatting
         if: ${{ success() || failure() }}
         run: cargo fmt --all -- --check --config imports_granularity=Crate

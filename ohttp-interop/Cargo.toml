@@ -1,0 +1,20 @@
+[package]
+name = "ohttp-interop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Tests bitcoin-ohttp's ML-KEM-768 requests and responses against a separate RFC 9458 implementation"
+
+# The RFC 9458 implementation in src/lib.rs uses only upstream rust-hpke and RustCrypto.
+# bitcoin-ohttp is a dev-dependency, so only the tests can reach it, through its public API.
+[dependencies]
+hpke = { version = "=0.14.1", default-features = false, features = ["alloc", "getrandom", "mlkem", "chacha", "hkdfsha2"] }
+hkdf = "0.13"
+sha2 = "0.11"
+chacha20poly1305 = "0.11"
+
+[dev-dependencies.ohttp]
+package = "bitcoin-ohttp"
+path = "../ohttp"
+default-features = false
+features = ["rust-hpke", "client", "server", "mlkem"]
