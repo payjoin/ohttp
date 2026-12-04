@@ -116,12 +116,10 @@ impl ClientRequest {
     /// from the first supported configuration.
     /// See `KeyConfig::decode_list` for the structure details.
     pub fn from_encoded_config_list(encoded_config_list: &[u8]) -> Res<Self> {
-        let mut configs = KeyConfig::decode_list(encoded_config_list)?;
-        if let Some(config) = configs.pop() {
-            Self::from_config(&config)
-        } else {
-            Err(Error::Unsupported)
-        }
+        let configs = KeyConfig::decode_list(encoded_config_list)?;
+        configs
+            .first()
+            .map_or(Err(Error::Unsupported), Self::from_config)
     }
 
     /// Encapsulate a request.  This consumes this object.
@@ -521,5 +519,21 @@ mod test {
 
         let response = client_response.decapsulate(&enc_response).unwrap();
         assert_eq!(&response[..], RESPONSE);
+    }
+
+    /// With several supported configs in a list, the client uses the first, as
+    /// `from_encoded_config_list` documents.
+    #[test]
+    fn request_from_config_list_uses_first_config() {
+        init();
+
+        let first = Server::new(KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let second = Server::new(KeyConfig::new(2, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let list = KeyConfig::encode_list(&[first.config(), second.config()]).unwrap();
+
+        let client = ClientRequest::from_encoded_config_list(&list).unwrap();
+        let (enc_request, _) = client.encapsulate(REQUEST).unwrap();
+
+        assert!(first.decapsulate(&enc_request).is_ok());
     }
 }
