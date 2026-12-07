@@ -67,7 +67,7 @@ impl PublicKey {
     #[allow(clippy::unnecessary_wraps)]
     pub fn key_data(&self) -> Res<Vec<u8>> {
         Ok(match self {
-            Self::K256(k) => Vec::from(k.to_bytes().as_slice()),
+            Self::K256(k) => k.to_bytes().to_vec(),
         })
     }
 }
@@ -92,7 +92,7 @@ impl PrivateKey {
     #[allow(clippy::unnecessary_wraps)]
     pub fn key_data(&self) -> Res<Vec<u8>> {
         Ok(match self {
-            Self::K256(k) => Vec::from(k.to_bytes().as_slice()),
+            Self::K256(k) => k.to_bytes().to_vec(),
         })
     }
 }
@@ -128,7 +128,7 @@ impl SenderContext {
                 SenderContextDhK256HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
             )) => {
                 let tag = context.seal_in_place_detached(plaintext, aad)?;
-                Vec::from(tag.to_bytes().as_slice())
+                tag.to_bytes().to_vec()
             }
         })
     }
@@ -189,7 +189,7 @@ impl HpkeS {
                             )?;
                             (
                                 $ctxt1($ctxt2($ctxt3(Box::new(context)))),
-                                Vec::from(enc.to_bytes().as_slice()),
+                                enc.to_bytes().to_vec(),
                             )
                         }
                     )*
