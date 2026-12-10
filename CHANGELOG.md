@@ -8,7 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Additions
 
-* `Server::new_with_configs` holds several key configs and decapsulates each request with the config its key ID names ([RFC 9458 §4.3](https://www.rfc-editor.org/rfc/rfc9458.html#section-4.3)), for key rotation or keys for different KEMs. An unknown key ID still returns `Error::KeyId`. `Server::configs` returns them all, and `KeyConfig::encode_list(server.configs())` gives the "application/ohttp-keys" list. `Server::config` returns the first
+* `Server::new_with_configs` holds several key configs and decapsulates each request with the config its key ID names ([RFC 9458 §4.3](https://www.rfc-editor.org/rfc/rfc9458.html#section-4.3)), for key rotation or keys for different KEMs. An unknown key ID still returns `Error::KeyId`. `Server::configs` returns them all, and `KeyConfig::encode_list(server.configs())` gives the "application/ohttp-keys" list
+
+### Removed
+
+* `Server::config`. A server can hold several key configs, so it no longer has one to return. Encode the `KeyConfig` before passing it to the server, or use `Server::configs`
 
 ### Fixes
 
