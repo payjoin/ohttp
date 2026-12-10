@@ -179,12 +179,6 @@ impl Server {
         Ok(Self { configs })
     }
 
-    /// Get the first configuration that this server uses.
-    #[must_use]
-    pub fn config(&self) -> &KeyConfig {
-        &self.configs[0]
-    }
-
     /// Get every configuration that this server uses, in the order given at construction.
     /// `KeyConfig::encode_list` encodes them as an "application/ohttp-keys" list.
     #[must_use]
@@ -357,8 +351,8 @@ mod test {
         init();
 
         let server_config = KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let encoded_config = server_config.encode().unwrap();
         let server = Server::new(server_config).unwrap();
-        let encoded_config = server.config().encode().unwrap();
         trace!("Config: {}", hex::encode(&encoded_config));
 
         let client = ClientRequest::from_encoded_config(&encoded_config).unwrap();
@@ -382,8 +376,8 @@ mod test {
         init();
 
         let server_config = KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let encoded_config = server_config.encode().unwrap();
         let server = Server::new(server_config).unwrap();
-        let encoded_config = server.config().encode().unwrap();
 
         let client1 = ClientRequest::from_encoded_config(&encoded_config).unwrap();
         let (enc_request1, client_response1) = client1.encapsulate(REQUEST).unwrap();
@@ -422,8 +416,8 @@ mod test {
         init();
 
         let server_config = KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let encoded_config = server_config.encode().unwrap();
         let server = Server::new(server_config).unwrap();
-        let encoded_config = server.config().encode().unwrap();
 
         let client = ClientRequest::from_encoded_config(&encoded_config).unwrap();
         let (enc_request, _) = client.encapsulate(REQUEST).unwrap();
@@ -453,8 +447,8 @@ mod test {
         init();
 
         let server_config = KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let encoded_config = server_config.encode().unwrap();
         let server = Server::new(server_config).unwrap();
-        let encoded_config = server.config().encode().unwrap();
 
         let client = ClientRequest::from_encoded_config(&encoded_config).unwrap();
         let (enc_request, client_response) = client.encapsulate(REQUEST).unwrap();
@@ -506,8 +500,7 @@ mod test {
         assert_eq!(config.kem, new_config.kem);
         assert_eq!(config.symmetric, new_config.symmetric);
 
-        let server = Server::new(new_config).unwrap();
-        let encoded_config = server.config().encode().unwrap();
+        let encoded_config = new_config.encode().unwrap();
         assert_eq!(EXPECTED_CONFIG, encoded_config);
     }
 
@@ -516,8 +509,8 @@ mod test {
         init();
 
         let server_config = KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let encoded_config = server_config.encode().unwrap();
         let server = Server::new(server_config).unwrap();
-        let encoded_config = server.config().encode().unwrap();
 
         let mut header: [u8; 2] = [0; 2];
         header[0] = u8::try_from((encoded_config.len() & 0xFF00) >> 8).unwrap();
@@ -544,9 +537,10 @@ mod test {
     fn request_from_config_list_uses_first_config() {
         init();
 
-        let first = Server::new(KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
-        let second = Server::new(KeyConfig::new(2, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
-        let list = KeyConfig::encode_list(&[first.config(), second.config()]).unwrap();
+        let first_config = KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let second_config = KeyConfig::new(2, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let list = KeyConfig::encode_list(&[&first_config, &second_config]).unwrap();
+        let first = Server::new(first_config).unwrap();
 
         let client = ClientRequest::from_encoded_config_list(&list).unwrap();
         let (enc_request, _) = client.encapsulate(REQUEST).unwrap();

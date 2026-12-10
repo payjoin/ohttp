@@ -110,11 +110,11 @@ async fn main() -> Res<()> {
         Kem::K256Sha256,
         vec![SymmetricSuite::new(Kdf::HkdfSha256, Aead::ChaCha20Poly1305)],
     )?;
-    let ohttp = OhttpServer::new(config)?;
     println!(
         "Config: {}",
-        hex::encode(KeyConfig::encode_list(&[ohttp.config()])?)
+        hex::encode(KeyConfig::encode_list(&[&config])?)
     );
+    let ohttp = OhttpServer::new(config)?;
     let mode = args.mode();
 
     let filter = warp::post()
