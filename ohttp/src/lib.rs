@@ -116,12 +116,10 @@ impl ClientRequest {
     /// from the first supported configuration.
     /// See `KeyConfig::decode_list` for the structure details.
     pub fn from_encoded_config_list(encoded_config_list: &[u8]) -> Res<Self> {
-        let mut configs = KeyConfig::decode_list(encoded_config_list)?;
-        if let Some(config) = configs.pop() {
-            Self::from_config(&config)
-        } else {
-            Err(Error::Unsupported)
-        }
+        let configs = KeyConfig::decode_list(encoded_config_list)?;
+        configs
+            .first()
+            .map_or(Err(Error::Unsupported), Self::from_config)
     }
 
     /// Encapsulate a request.  This consumes this object.
@@ -146,12 +144,12 @@ impl ClientRequest {
 }
 
 /// A server can handle multiple requests.
-/// It holds a single key pair and can generate a configuration.
-/// (A more complex server would have multiple key pairs. This is simple.)
+/// It holds one or more key pairs, each with its own key identifier, and decapsulates
+/// a request with the key pair its key identifier names.
 #[cfg(feature = "server")]
 #[derive(Debug, Clone)]
 pub struct Server {
-    config: KeyConfig,
+    configs: Vec<KeyConfig>,
 }
 
 #[cfg(feature = "server")]
@@ -160,14 +158,38 @@ impl Server {
     /// # Panics
     /// If the configuration doesn't include a private key.
     pub fn new(config: KeyConfig) -> Res<Self> {
-        assert!(config.sk.is_some());
-        Ok(Self { config })
+        Self::new_with_configs(vec![config])
     }
 
-    /// Get the configuration that this server uses.
+    /// Create a server that holds several configurations, for instance an old and a new
+    /// key during rotation, or keys for different KEMs.
+    /// # Panics
+    /// If the list is empty, if a configuration doesn't include a private key, or if two
+    /// configurations share a key identifier.
+    pub fn new_with_configs(configs: Vec<KeyConfig>) -> Res<Self> {
+        assert!(!configs.is_empty());
+        for (i, config) in configs.iter().enumerate() {
+            assert!(config.sk.is_some());
+            assert!(
+                configs[..i].iter().all(|c| c.key_id != config.key_id),
+                "duplicate key_id {}",
+                config.key_id
+            );
+        }
+        Ok(Self { configs })
+    }
+
+    /// Get the first configuration that this server uses.
     #[must_use]
     pub fn config(&self) -> &KeyConfig {
-        &self.config
+        &self.configs[0]
+    }
+
+    /// Get every configuration that this server uses, in the order given at construction.
+    /// `KeyConfig::encode_list` encodes them as an "application/ohttp-keys" list.
+    #[must_use]
+    pub fn configs(&self) -> &[KeyConfig] {
+        &self.configs
     }
 
     /// Remove encapsulation on a message.
@@ -180,32 +202,25 @@ impl Server {
         }
         let mut r = BufReader::new(enc_request);
         let key_id = r.read_u8()?;
-        if key_id != self.config.key_id {
-            return Err(Error::KeyId);
-        }
+        let config = self
+            .configs
+            .iter()
+            .find(|c| c.key_id == key_id)
+            .ok_or(Error::KeyId)?;
         let kem_id = Kem::try_from(r.read_u16::<NetworkEndian>()?)?;
-        if kem_id != self.config.kem {
+        if kem_id != config.kem {
             return Err(Error::InvalidKem);
         }
         let kdf_id = Kdf::try_from(r.read_u16::<NetworkEndian>()?)?;
         let aead_id = AeadId::try_from(r.read_u16::<NetworkEndian>()?)?;
         let sym = SymmetricSuite::new(kdf_id, aead_id);
 
-        let info = build_info(
-            key_id,
-            HpkeConfig::new(self.config.kem, sym.kdf(), sym.aead()),
-        )?;
+        let info = build_info(key_id, HpkeConfig::new(config.kem, sym.kdf(), sym.aead()))?;
 
-        let cfg = self.config.select(sym)?;
+        let cfg = config.select(sym)?;
         let mut enc = vec![0; cfg.kem().n_enc()];
         r.read_exact(&mut enc)?;
-        let mut hpke = HpkeR::new(
-            cfg,
-            &self.config.pk,
-            self.config.sk.as_ref().unwrap(),
-            &enc,
-            &info,
-        )?;
+        let mut hpke = HpkeR::new(cfg, &config.pk, config.sk.as_ref().unwrap(), &enc, &info)?;
 
         let mut ct = Vec::new();
         r.read_to_end(&mut ct)?;
@@ -521,5 +536,69 @@ mod test {
 
         let response = client_response.decapsulate(&enc_response).unwrap();
         assert_eq!(&response[..], RESPONSE);
+    }
+
+    /// With several supported configs in a list, the client uses the first, as
+    /// `from_encoded_config_list` documents.
+    #[test]
+    fn request_from_config_list_uses_first_config() {
+        init();
+
+        let first = Server::new(KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let second = Server::new(KeyConfig::new(2, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let list = KeyConfig::encode_list(&[first.config(), second.config()]).unwrap();
+
+        let client = ClientRequest::from_encoded_config_list(&list).unwrap();
+        let (enc_request, _) = client.encapsulate(REQUEST).unwrap();
+
+        assert!(first.decapsulate(&enc_request).is_ok());
+    }
+
+    /// RFC 9458 §4.3: the gateway finds the private key by the request's key identifier, and
+    /// its response is encrypted under that request's context.
+    #[test]
+    fn server_selects_config_by_key_id() {
+        init();
+
+        let server = Server::new_with_configs(vec![
+            KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap(),
+            KeyConfig::new(2, KEM, Vec::from(SYMMETRIC)).unwrap(),
+        ])
+        .unwrap();
+        let client = ClientRequest::from_config(&server.configs()[1]).unwrap();
+        let (enc_request, client_response) = client.encapsulate(REQUEST).unwrap();
+
+        let (request, server_response) = server.decapsulate(&enc_request).unwrap();
+        assert_eq!(&request[..], REQUEST);
+
+        let enc_response = server_response.encapsulate(RESPONSE).unwrap();
+        let response = client_response.decapsulate(&enc_response).unwrap();
+        assert_eq!(&response[..], RESPONSE);
+    }
+
+    #[test]
+    fn unknown_key_id_is_rejected() {
+        init();
+
+        let server = Server::new(KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let other = KeyConfig::new(2, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let (enc_request, _) = ClientRequest::from_config(&other)
+            .unwrap()
+            .encapsulate(REQUEST)
+            .unwrap();
+
+        assert!(matches!(
+            server.decapsulate(&enc_request),
+            Err(Error::KeyId)
+        ));
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate key_id")]
+    fn duplicate_key_ids_are_rejected() {
+        let _ = Server::new_with_configs(vec![
+            KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap(),
+            KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap(),
+        ]);
     }
 }

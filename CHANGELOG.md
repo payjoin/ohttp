@@ -4,6 +4,16 @@ All notable changes to the crates in this repository will be documented in this 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Additions
+
+* `Server::new_with_configs` holds several key configs and decapsulates each request with the config its key ID names ([RFC 9458 §4.3](https://www.rfc-editor.org/rfc/rfc9458.html#section-4.3)), for key rotation or keys for different KEMs. An unknown key ID still returns `Error::KeyId`. `Server::configs` returns them all, and `KeyConfig::encode_list(server.configs())` gives the "application/ohttp-keys" list. `Server::config` returns the first
+
+### Fixes
+
+* `ClientRequest::from_encoded_config_list` now uses the first supported config in the list, as documented. It used the last one
+
 ## [0.7.0] - 2026-09-23
 
 ### Changes
