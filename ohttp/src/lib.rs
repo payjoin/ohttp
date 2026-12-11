@@ -340,6 +340,8 @@ mod test {
         0x6d, 0x70, 0x6c, 0x65, 0x2e, 0x63, 0x6f, 0x6d, 0x01, 0x2f,
     ];
     const RESPONSE: &[u8] = &[0x01, 0x40, 0xc8];
+    /// RFC 9458 Section 4.4: the response nonce is max(Nn, Nk) bytes, 32 for `ChaCha20Poly1305`.
+    const RESPONSE_NONCE_LEN: usize = 32;
 
     fn init() {
         crate::init();
@@ -484,10 +486,37 @@ mod test {
         assert_truncated(res);
     }
 
+    /// A ciphertext shorter than the 16-byte AEAD tag is truncated, not a failed open.
     #[test]
     fn response_truncated_ct() {
-        // nonce is 16, aead needs at least 16 more
-        response_truncated(20);
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, client_response) = client.encapsulate(REQUEST).unwrap();
+        let (_, server_response) = server.decapsulate(&enc_request).unwrap();
+        let enc_response = server_response.encapsulate(RESPONSE).unwrap();
+
+        let res = client_response.decapsulate(&enc_response[..RESPONSE_NONCE_LEN + 8]);
+        assert!(matches!(res, Err(Error::Truncated)));
+    }
+
+    /// A ciphertext of exactly one tag is an empty response, not a truncated one.
+    #[test]
+    fn empty_response() {
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, client_response) = client.encapsulate(REQUEST).unwrap();
+        let (_, server_response) = server.decapsulate(&enc_request).unwrap();
+        let enc_response = server_response.encapsulate(&[]).unwrap();
+        assert_eq!(enc_response.len(), RESPONSE_NONCE_LEN + 16);
+
+        let response = client_response.decapsulate(&enc_response).unwrap();
+        assert_eq!(response, b"");
     }
 
     #[test]
