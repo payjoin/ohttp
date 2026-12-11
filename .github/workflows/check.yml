@@ -60,3 +60,7 @@ jobs:
       - name: Clippy (mlkem)
         if: ${{ success() || failure() }}
         run: cargo clippy --tests --no-default-features --features rust-hpke,client,server,mlkem
+
+      - name: Clippy (RFC 9458 cross-check)
+        if: ${{ success() || failure() }}
+        run: cargo clippy -p ohttp-interop --tests
