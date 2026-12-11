@@ -2,6 +2,7 @@
 name = "ohttp-interop"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.85.0"
 publish = false
 description = "Tests bitcoin-ohttp's ML-KEM-768 requests and responses against a separate RFC 9458 implementation"
 

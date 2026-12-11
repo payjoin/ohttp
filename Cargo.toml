@@ -9,9 +9,9 @@ members = [
   "ohttp-server",
   "ohttp-interop",
 ]
-# ohttp-interop is test-only and needs Rust 1.88, above the MSRV. Leaving it out of the
-# default members keeps it out of plain cargo commands and keeps its `mlkem` dependency
-# feature from being unified into builds that test without `mlkem`.
+# ohttp-interop is test-only. Leaving it out of the default members keeps it out of plain
+# cargo commands and keeps its `mlkem` dependency feature from being unified into builds
+# that test without `mlkem`.
 default-members = [
   "bhttp",
   "bhttp-convert",
