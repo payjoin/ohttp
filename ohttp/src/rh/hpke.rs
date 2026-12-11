@@ -4,6 +4,8 @@ use crate::{
     hpke::{Aead, Kdf, Kem},
 };
 
+#[cfg(feature = "mlkem")]
+use bitcoin_hpke::kem::MlKem768;
 use bitcoin_hpke::{
     Deserializable, OpModeR, OpModeS, Serializable,
     aead::{AeadCtxR, AeadCtxS, AeadTag, ChaCha20Poly1305},
@@ -42,8 +44,12 @@ impl Config {
     }
 
     pub fn supported(self) -> bool {
+        let kem = match self.kem {
+            Kem::K256Sha256 => true,
+            Kem::MlKem768 => cfg!(feature = "mlkem"),
+        };
         // TODO support more options
-        self.kdf == Kdf::HkdfSha256 && self.aead == Aead::ChaCha20Poly1305
+        kem && self.kdf == Kdf::HkdfSha256 && self.aead == Aead::ChaCha20Poly1305
     }
 }
 
@@ -61,6 +67,8 @@ impl Default for Config {
 #[derive(Clone)]
 pub enum PublicKey {
     K256(<SecpK256HkdfSha256 as KemTrait>::PublicKey),
+    #[cfg(feature = "mlkem")]
+    MlKem768(<MlKem768 as KemTrait>::PublicKey),
 }
 
 impl PublicKey {
@@ -68,6 +76,8 @@ impl PublicKey {
     pub fn key_data(&self) -> Res<Vec<u8>> {
         Ok(match self {
             Self::K256(k) => k.to_bytes().to_vec(),
+            #[cfg(feature = "mlkem")]
+            Self::MlKem768(k) => k.to_bytes().to_vec(),
         })
     }
 }
@@ -86,6 +96,8 @@ impl std::fmt::Debug for PublicKey {
 #[derive(Clone)]
 pub enum PrivateKey {
     K256(<SecpK256HkdfSha256 as KemTrait>::PrivateKey),
+    #[cfg(feature = "mlkem")]
+    MlKem768(<MlKem768 as KemTrait>::PrivateKey),
 }
 
 impl PrivateKey {
@@ -93,6 +105,8 @@ impl PrivateKey {
     pub fn key_data(&self) -> Res<Vec<u8>> {
         Ok(match self {
             Self::K256(k) => k.to_bytes().to_vec(),
+            #[cfg(feature = "mlkem")]
+            Self::MlKem768(k) => k.to_bytes().to_vec(),
         })
     }
 }
@@ -117,8 +131,20 @@ enum SenderContextDhK256HkdfSha256 {
     HkdfSha256(SenderContextDhK256HkdfSha256HkdfSha256),
 }
 
+#[cfg(feature = "mlkem")]
+enum SenderContextMlKem768HkdfSha256 {
+    HkdfSha256(SenderContextMlKem768HkdfSha256HkdfSha256),
+}
+
+#[cfg(feature = "mlkem")]
+enum SenderContextMlKem768HkdfSha256HkdfSha256 {
+    ChaCha20Poly1305(Box<AeadCtxS<ChaCha20Poly1305, HkdfSha256, MlKem768>>),
+}
+
 enum SenderContext {
     DhK256HkdfSha256(SenderContextDhK256HkdfSha256),
+    #[cfg(feature = "mlkem")]
+    MlKem768HkdfSha256(SenderContextMlKem768HkdfSha256),
 }
 
 impl SenderContext {
@@ -130,6 +156,13 @@ impl SenderContext {
                 let tag = context.seal_in_place_detached(plaintext, aad)?;
                 tag.to_bytes().to_vec()
             }
+            #[cfg(feature = "mlkem")]
+            Self::MlKem768HkdfSha256(SenderContextMlKem768HkdfSha256::HkdfSha256(
+                SenderContextMlKem768HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
+            )) => {
+                let tag = context.seal_in_place_detached(plaintext, aad)?;
+                tag.to_bytes().to_vec()
+            }
         })
     }
 
@@ -137,6 +170,12 @@ impl SenderContext {
         match self {
             Self::DhK256HkdfSha256(SenderContextDhK256HkdfSha256::HkdfSha256(
                 SenderContextDhK256HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
+            )) => {
+                context.export(info, out_buf)?;
+            }
+            #[cfg(feature = "mlkem")]
+            Self::MlKem768HkdfSha256(SenderContextMlKem768HkdfSha256::HkdfSha256(
+                SenderContextMlKem768HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
             )) => {
                 context.export(info, out_buf)?;
             }
@@ -208,6 +247,16 @@ impl HpkeS {
                 SenderContextDhK256HkdfSha256::HkdfSha256,
                 SenderContextDhK256HkdfSha256HkdfSha256::ChaCha20Poly1305,
             },
+            #[cfg(feature = "mlkem")]
+            {
+                Kem::MlKem768 => MlKem768,
+                Kdf::HkdfSha256 => HkdfSha256,
+                Aead::ChaCha20Poly1305 => ChaCha20Poly1305,
+                PublicKey::MlKem768,
+                SenderContext::MlKem768HkdfSha256,
+                SenderContextMlKem768HkdfSha256::HkdfSha256,
+                SenderContextMlKem768HkdfSha256HkdfSha256::ChaCha20Poly1305,
+            },
         ]};
 
         Ok(Self {
@@ -258,32 +307,52 @@ enum ReceiverContextDhK256HkdfSha256 {
     HkdfSha256(ReceiverContextDhK256HkdfSha256HkdfSha256),
 }
 
+#[cfg(feature = "mlkem")]
+enum ReceiverContextMlKem768HkdfSha256 {
+    HkdfSha256(ReceiverContextMlKem768HkdfSha256HkdfSha256),
+}
+
+#[cfg(feature = "mlkem")]
+enum ReceiverContextMlKem768HkdfSha256HkdfSha256 {
+    ChaCha20Poly1305(Box<AeadCtxR<ChaCha20Poly1305, HkdfSha256, MlKem768>>),
+}
+
 enum ReceiverContext {
     DhK256HkdfSha256(ReceiverContextDhK256HkdfSha256),
+    #[cfg(feature = "mlkem")]
+    MlKem768HkdfSha256(ReceiverContextMlKem768HkdfSha256),
 }
 
 impl ReceiverContext {
     fn open<'a>(&mut self, ciphertext: &'a mut [u8], aad: &[u8]) -> Res<&'a [u8]> {
-        Ok(match self {
+        if ciphertext.len() < AeadTag::<ChaCha20Poly1305>::size() {
+            return Err(Error::Truncated);
+        }
+        let (ct, tag_slice) =
+            ciphertext.split_at_mut(ciphertext.len() - AeadTag::<ChaCha20Poly1305>::size());
+        let tag = AeadTag::<ChaCha20Poly1305>::from_bytes(tag_slice)?;
+        match self {
             Self::DhK256HkdfSha256(ReceiverContextDhK256HkdfSha256::HkdfSha256(
                 ReceiverContextDhK256HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
-            )) => {
-                if ciphertext.len() < AeadTag::<ChaCha20Poly1305>::size() {
-                    return Err(Error::Truncated);
-                }
-                let (ct, tag_slice) =
-                    ciphertext.split_at_mut(ciphertext.len() - AeadTag::<ChaCha20Poly1305>::size());
-                let tag = AeadTag::<ChaCha20Poly1305>::from_bytes(tag_slice)?;
-                context.open_in_place_detached(ct, aad, &tag)?;
-                ct
-            }
-        })
+            )) => context.open_in_place_detached(ct, aad, &tag)?,
+            #[cfg(feature = "mlkem")]
+            Self::MlKem768HkdfSha256(ReceiverContextMlKem768HkdfSha256::HkdfSha256(
+                ReceiverContextMlKem768HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
+            )) => context.open_in_place_detached(ct, aad, &tag)?,
+        }
+        Ok(ct)
     }
 
     fn export(&self, info: &[u8], out_buf: &mut [u8]) -> Res<()> {
         match self {
             Self::DhK256HkdfSha256(ReceiverContextDhK256HkdfSha256::HkdfSha256(
                 ReceiverContextDhK256HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
+            )) => {
+                context.export(info, out_buf)?;
+            }
+            #[cfg(feature = "mlkem")]
+            Self::MlKem768HkdfSha256(ReceiverContextMlKem768HkdfSha256::HkdfSha256(
+                ReceiverContextMlKem768HkdfSha256HkdfSha256::ChaCha20Poly1305(context),
             )) => {
                 context.export(info, out_buf)?;
             }
@@ -352,6 +421,16 @@ impl HpkeR {
                 ReceiverContextDhK256HkdfSha256::HkdfSha256,
                 ReceiverContextDhK256HkdfSha256HkdfSha256::ChaCha20Poly1305,
             },
+            #[cfg(feature = "mlkem")]
+            {
+                Kem::MlKem768 => MlKem768,
+                Kdf::HkdfSha256 => HkdfSha256,
+                Aead::ChaCha20Poly1305 => ChaCha20Poly1305,
+                PrivateKey::MlKem768,
+                ReceiverContext::MlKem768HkdfSha256,
+                ReceiverContextMlKem768HkdfSha256::HkdfSha256,
+                ReceiverContextMlKem768HkdfSha256HkdfSha256::ChaCha20Poly1305,
+            },
         ]};
 
         Ok(Self { context, config })
@@ -366,6 +445,10 @@ impl HpkeR {
             Kem::K256Sha256 => {
                 PublicKey::K256(<SecpK256HkdfSha256 as KemTrait>::PublicKey::from_bytes(k)?)
             }
+            #[cfg(feature = "mlkem")]
+            Kem::MlKem768 => PublicKey::MlKem768(<MlKem768 as KemTrait>::PublicKey::from_bytes(k)?),
+            #[cfg(not(feature = "mlkem"))]
+            Kem::MlKem768 => return Err(Error::Unsupported),
         })
     }
 
@@ -401,6 +484,13 @@ pub fn generate_key_pair(kem: Kem) -> Res<(PrivateKey, PublicKey)> {
             let (sk, pk) = SecpK256HkdfSha256::gen_keypair(&mut csprng);
             (PrivateKey::K256(sk), PublicKey::K256(pk))
         }
+        #[cfg(feature = "mlkem")]
+        Kem::MlKem768 => {
+            let (sk, pk) = MlKem768::gen_keypair(&mut csprng);
+            (PrivateKey::MlKem768(sk), PublicKey::MlKem768(pk))
+        }
+        #[cfg(not(feature = "mlkem"))]
+        Kem::MlKem768 => return Err(Error::Unsupported),
     };
     trace!("Generated key pair: sk={sk:?} pk={pk:?}");
     Ok((sk, pk))
@@ -413,6 +503,13 @@ pub fn derive_key_pair(kem: Kem, ikm: &[u8]) -> Res<(PrivateKey, PublicKey)> {
             let (sk, pk) = SecpK256HkdfSha256::derive_keypair(ikm);
             (PrivateKey::K256(sk), PublicKey::K256(pk))
         }
+        #[cfg(feature = "mlkem")]
+        Kem::MlKem768 => {
+            let (sk, pk) = MlKem768::derive_keypair(ikm);
+            (PrivateKey::MlKem768(sk), PublicKey::MlKem768(pk))
+        }
+        #[cfg(not(feature = "mlkem"))]
+        Kem::MlKem768 => return Err(Error::Unsupported),
     };
     trace!("Derived key pair: sk={sk:?} pk={pk:?}");
     Ok((sk, pk))

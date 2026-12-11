@@ -47,6 +47,12 @@ The `ohttp` crate has the following features:
   [NSS](https://firefox-source-docs.mozilla.org/security/nss/index.html).  This is
   disabled by default and cannot be enabled at the same time as `rust-hpke`.
 
+- `mlkem` adds the ML-KEM-768 KEM (0x0041) from
+  [draft-ietf-hpke-pq](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/),
+  through `bitcoin-hpke`.  This is disabled by default and implies `rust-hpke`.
+  Without it, a key configuration for ML-KEM-768 decodes as unsupported and
+  `KeyConfig::decode_list` skips it.
+
 
 ## Utilities
 

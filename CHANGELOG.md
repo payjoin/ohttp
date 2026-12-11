@@ -6,7 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+* `hpke::Kem` has a new variant, `MlKem768`. Code that matches on `Kem` exhaustively needs a new arm
+
 ### Additions
+
+* The `mlkem` feature adds the ML-KEM-768 KEM (KEM ID `0x0041`) from [draft-ietf-hpke-pq](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/), with HKDF-SHA256 and ChaCha20Poly1305. It needs `bitcoin-hpke` with its `mlkem` feature. Encapsulated requests carry a 1088-byte `enc` and key configs a 1184-byte public key. Builds without the feature decode such configs as `Error::Unsupported`, so `KeyConfig::decode_list` skips them
 
 * `Server::new_with_configs` holds several key configs and decapsulates each request with the config its key ID names ([RFC 9458 §4.3](https://www.rfc-editor.org/rfc/rfc9458.html#section-4.3)), for key rotation or keys for different KEMs. An unknown key ID still returns `Error::KeyId`. `Server::configs` returns them all, and `KeyConfig::encode_list(server.configs())` gives the "application/ohttp-keys" list
 

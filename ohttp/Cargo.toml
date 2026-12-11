@@ -13,6 +13,8 @@ repository = "https://github.com/payjoin/ohttp"
 default = ["client", "server", "rust-hpke"]
 app-svc = ["nss"]
 client = []
+# The ML-KEM-768 KEM (0x0041) from draft-ietf-hpke-pq, implemented by bitcoin-hpke
+mlkem = ["rust-hpke", "bitcoin-hpke/mlkem"]
 external-sqlite = []
 gecko = ["nss", "mozbuild"]
 nss = ["bindgen", "regex-mess"]
@@ -25,7 +27,7 @@ byteorder = "1.4"
 chacha20-poly1305 = {version = "0.2", optional = true, default-features = false}
 hex = "0.4"
 bitcoin_hashes = {version = "0.14", optional = true, default-features = false}
-bitcoin-hpke = {version = "0.20.0", optional = true, default-features = false, features = ["std", "secp"]}
+bitcoin-hpke = {version = "0.20.1", optional = true, default-features = false, features = ["std", "secp"]}
 lazy_static = "1.4"
 log = {version = "0.4", default-features = false}
 rand = {version = "0.8", optional = true}

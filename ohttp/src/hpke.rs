@@ -32,6 +32,10 @@ macro_rules! convert_enum {
 convert_enum! {
 pub enum Kem {
     K256Sha256 = 22,
+    // ML-KEM-768 from draft-ietf-hpke-pq. Keys and requests for it need the `mlkem`
+    // feature. A config with this KEM in a build without the feature decodes as
+    // unsupported.
+    MlKem768 = 65,
 }
 }
 
@@ -40,6 +44,7 @@ impl Kem {
     pub fn n_enc(self) -> usize {
         match self {
             Kem::K256Sha256 => 65,
+            Kem::MlKem768 => 1088,
         }
     }
 
@@ -47,6 +52,7 @@ impl Kem {
     pub fn n_pk(self) -> usize {
         match self {
             Kem::K256Sha256 => 65,
+            Kem::MlKem768 => 1184,
         }
     }
 }

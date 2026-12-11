@@ -340,6 +340,8 @@ mod test {
         0x6d, 0x70, 0x6c, 0x65, 0x2e, 0x63, 0x6f, 0x6d, 0x01, 0x2f,
     ];
     const RESPONSE: &[u8] = &[0x01, 0x40, 0xc8];
+    /// RFC 9458 Section 4.4: the response nonce is max(Nn, Nk) bytes, 32 for `ChaCha20Poly1305`.
+    const RESPONSE_NONCE_LEN: usize = 32;
 
     fn init() {
         crate::init();
@@ -433,14 +435,36 @@ mod test {
 
     #[test]
     fn request_truncated_enc() {
-        // header is 7, enc is 32
-        request_truncated(24);
+        request_truncated(7 + KEM.n_enc() / 2);
     }
 
+    /// A ciphertext shorter than the 16-byte AEAD tag is truncated, not a failed open.
     #[test]
     fn request_truncated_ct() {
-        // header and enc is 39, aead needs at least 16 more
-        request_truncated(42);
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, _) = client.encapsulate(REQUEST).unwrap();
+
+        let res = server.decapsulate(&enc_request[..7 + KEM.n_enc() + 8]);
+        assert!(matches!(res, Err(Error::Truncated)));
+    }
+
+    /// A ciphertext of exactly one tag is an empty request, not a truncated one.
+    #[test]
+    fn empty_request() {
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, _) = client.encapsulate(&[]).unwrap();
+        assert_eq!(enc_request.len(), 7 + KEM.n_enc() + 16);
+
+        let (request, _) = server.decapsulate(&enc_request).unwrap();
+        assert_eq!(request, b"");
     }
 
     fn response_truncated(cut: usize) {
@@ -462,10 +486,37 @@ mod test {
         assert_truncated(res);
     }
 
+    /// A ciphertext shorter than the 16-byte AEAD tag is truncated, not a failed open.
     #[test]
     fn response_truncated_ct() {
-        // nonce is 16, aead needs at least 16 more
-        response_truncated(20);
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, client_response) = client.encapsulate(REQUEST).unwrap();
+        let (_, server_response) = server.decapsulate(&enc_request).unwrap();
+        let enc_response = server_response.encapsulate(RESPONSE).unwrap();
+
+        let res = client_response.decapsulate(&enc_response[..RESPONSE_NONCE_LEN + 8]);
+        assert!(matches!(res, Err(Error::Truncated)));
+    }
+
+    /// A ciphertext of exactly one tag is an empty response, not a truncated one.
+    #[test]
+    fn empty_response() {
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+        let client = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let (enc_request, client_response) = client.encapsulate(REQUEST).unwrap();
+        let (_, server_response) = server.decapsulate(&enc_request).unwrap();
+        let enc_response = server_response.encapsulate(&[]).unwrap();
+        assert_eq!(enc_response.len(), RESPONSE_NONCE_LEN + 16);
+
+        let response = client_response.decapsulate(&enc_response).unwrap();
+        assert_eq!(response, b"");
     }
 
     #[test]
@@ -594,5 +645,118 @@ mod test {
             KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap(),
             KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap(),
         ]);
+    }
+
+    #[cfg(feature = "mlkem")]
+    #[test]
+    fn mlkem768_request_response() {
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, Kem::MlKem768, Vec::from(SYMMETRIC)).unwrap())
+                .unwrap();
+        // key_id, KEM ID, Npk = 1184, suite list length, one suite
+        let encoded_config = server.configs()[0].encode().unwrap();
+        assert_eq!(encoded_config.len(), 1 + 2 + 1184 + 2 + 4);
+
+        let client = ClientRequest::from_encoded_config(&encoded_config).unwrap();
+        let (enc_request, client_response) = client.encapsulate(REQUEST).unwrap();
+        // header, Nenc = 1088, ciphertext, tag
+        assert_eq!(enc_request.len(), 7 + 1088 + REQUEST.len() + 16);
+
+        let (request, server_response) = server.decapsulate(&enc_request).unwrap();
+        assert_eq!(&request[..], REQUEST);
+        let enc_response = server_response.encapsulate(RESPONSE).unwrap();
+        let response = client_response.decapsulate(&enc_response).unwrap();
+        assert_eq!(&response[..], RESPONSE);
+    }
+
+    /// A gateway moving to ML-KEM-768 serves its secp256k1 key and its ML-KEM-768 key at
+    /// once, under different key IDs.
+    #[cfg(feature = "mlkem")]
+    #[test]
+    fn server_holds_configs_for_two_kems() {
+        init();
+
+        let server = Server::new_with_configs(vec![
+            KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap(),
+            KeyConfig::new(2, Kem::MlKem768, Vec::from(SYMMETRIC)).unwrap(),
+        ])
+        .unwrap();
+        let secp = ClientRequest::from_config(&server.configs()[0]).unwrap();
+        let mlkem = ClientRequest::from_config(&server.configs()[1]).unwrap();
+        let (secp_request, _) = secp.encapsulate(REQUEST).unwrap();
+        let (mlkem_request, _) = mlkem.encapsulate(REQUEST).unwrap();
+
+        assert_eq!(&server.decapsulate(&secp_request).unwrap().0[..], REQUEST);
+        assert_eq!(&server.decapsulate(&mlkem_request).unwrap().0[..], REQUEST);
+    }
+
+    /// An encoded list with an ML-KEM-768 config (key ID 2) first and a secp256k1 config
+    /// (key ID 1) second, and the server that holds the secp256k1 key.
+    fn mixed_kem_config_list() -> (Vec<u8>, Vec<u8>, Server) {
+        // HKDF-SHA256 + ChaCha20Poly1305 and an all-zero encapsulation key, which the
+        // Wycheproof HPKE ML-KEM-768 vectors list as valid
+        let mut mlkem_config = vec![2, 0x00, 0x41];
+        mlkem_config.resize(3 + 1184, 0);
+        mlkem_config.extend_from_slice(&[0x00, 0x04, 0x00, 0x01, 0x00, 0x03]);
+        let secp = Server::new(KeyConfig::new(1, KEM, Vec::from(SYMMETRIC)).unwrap()).unwrap();
+
+        let mut list = Vec::new();
+        list.extend_from_slice(&u16::try_from(mlkem_config.len()).unwrap().to_be_bytes());
+        list.extend_from_slice(&mlkem_config);
+        list.extend_from_slice(&KeyConfig::encode_list(secp.configs()).unwrap());
+        (list, mlkem_config, secp)
+    }
+
+    /// A client built with `mlkem` uses the ML-KEM-768 config, since it comes first.
+    #[cfg(feature = "mlkem")]
+    #[test]
+    fn mixed_kem_config_list_uses_mlkem768() {
+        init();
+
+        let (list, mlkem_config, _) = mixed_kem_config_list();
+        let configs = KeyConfig::decode_list(&list).unwrap();
+        assert_eq!(configs.len(), 2);
+        assert_eq!(configs[0].encode().unwrap(), mlkem_config);
+
+        let client = ClientRequest::from_encoded_config_list(&list).unwrap();
+        let (enc_request, _) = client.encapsulate(REQUEST).unwrap();
+        assert_eq!(enc_request[..3], [2, 0x00, 0x41]);
+    }
+
+    /// A client built without `mlkem` skips the ML-KEM-768 config and uses the next one.
+    #[cfg(not(feature = "mlkem"))]
+    #[test]
+    fn mixed_kem_config_list_skips_mlkem768() {
+        init();
+
+        let (list, _, secp) = mixed_kem_config_list();
+        assert_eq!(KeyConfig::decode_list(&list).unwrap().len(), 1);
+
+        let client = ClientRequest::from_encoded_config_list(&list).unwrap();
+        let (enc_request, _) = client.encapsulate(REQUEST).unwrap();
+        assert!(secp.decapsulate(&enc_request).is_ok());
+    }
+
+    /// RFC 9458 §4.3 step 1a: a key ID that names a key of another KEM is an error.
+    #[cfg(feature = "mlkem")]
+    #[test]
+    fn request_for_other_kem_is_rejected() {
+        init();
+
+        let server =
+            Server::new(KeyConfig::new(KEY_ID, Kem::MlKem768, Vec::from(SYMMETRIC)).unwrap())
+                .unwrap();
+        let secp = KeyConfig::new(KEY_ID, KEM, Vec::from(SYMMETRIC)).unwrap();
+        let (enc_request, _) = ClientRequest::from_config(&secp)
+            .unwrap()
+            .encapsulate(REQUEST)
+            .unwrap();
+
+        assert!(matches!(
+            server.decapsulate(&enc_request),
+            Err(Error::InvalidKem)
+        ));
     }
 }
