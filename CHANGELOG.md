@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-11
+
 ### Breaking changes
 
 * `hpke::Kem` has a new variant, `MlKem768`. Code that matches on `Kem` exhaustively needs a new arm
@@ -23,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixes
 
 * `ClientRequest::from_encoded_config_list` now uses the first supported config in the list, as documented. It used the last one
+
+### Notes
+
+* With upstream rust-ohttp adopting hybrid xwing mlkem-768 + x25519 and here we are just using standalone mlkem-768 it seems appropriate to diverge our version numbers from upstream similar to what was done in bitcoin-hpke.
 
 ## [0.7.0] - 2026-09-23
 
