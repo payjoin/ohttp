@@ -2,7 +2,6 @@
 resolver = "3"
 members = [
   "bhttp",
-  "bhttp-convert",
   "ohttp",
   "ohttp-interop",
 ]
@@ -11,6 +10,5 @@ members = [
 # that test without `mlkem`.
 default-members = [
   "bhttp",
-  "bhttp-convert",
   "ohttp",
 ]
