@@ -2,11 +2,7 @@
 resolver = "3"
 members = [
   "bhttp",
-  "bhttp-convert",
   "ohttp",
-  "ohttp-client",
-  "ohttp-client-cli",
-  "ohttp-server",
   "ohttp-interop",
 ]
 # ohttp-interop is test-only. Leaving it out of the default members keeps it out of plain
@@ -14,9 +10,5 @@ members = [
 # that test without `mlkem`.
 default-members = [
   "bhttp",
-  "bhttp-convert",
   "ohttp",
-  "ohttp-client",
-  "ohttp-client-cli",
-  "ohttp-server",
 ]

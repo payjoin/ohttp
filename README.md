@@ -54,32 +54,6 @@ The `ohttp` crate has the following features:
   `KeyConfig::decode_list` skips it.
 
 
-## Utilities
-
-The `bhttp-convert` provides a utility that can convert between the HTTP/1.1
-message format (`message/http`) and the proposed binary format
-(`message/bhttp`).
-
-For example, to view the binary format:
-
-```sh
-cargo run --bin bhttp-convert < ./examples/request.txt | xxd
-```
-
-Or, to convert to binary and back again:
-
-```sh
-cargo run --bin bhttp-convert < ./examples/response.txt | \
-  cargo run --bin bhttp-convert -- -d
-```
-
-Sample client and server implementations can be found in `ohttp-client` and
-`ohttp-server` respectively.  The server acts as both an Oblivious Gateway
-Resource and a Target Resource.  You will need to provide your own relay.
-Though a direct request to the server will demonstrate that things are working,
-the server sees your IP address.
-
-
 ## Getting and Building With NSS
 
 The build setup is a little tricky, mostly because building NSS is a bit fiddly.
